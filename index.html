@@ -181,16 +181,28 @@ main{padding:16px;max-width:600px;margin:0 auto}
     <div id="login-error" style="color:#C62828;font-size:12px;margin-top:8px;display:none">❌ Mot de passe incorrect</div>
     <button onclick="checkLogin()" style="width:100%;margin-top:12px;padding:13px;background:#1565C0;color:white;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer">Connexion</button>
   </div>
-  <div style="color:rgba(255,255,255,.4);font-size:11px">D ECO OUEST © 2026</div>
+  <div style="color:rgba(255,255,255,.4);font-size:11px">D ECO OUEST © <span id="annee-pied">2026</span></div>
 </div>
 
 <script>
 async function checkLogin(){
   const i=document.getElementById('login-input'),e=document.getElementById('login-error');
-  const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(i.value));
-  const h=Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');
-  if(h==='a6f758aec5ac8a4565838d776ec32f4a4e7ff043746647885e295a898d1eaf97'){document.getElementById('login-screen').style.display='none';sessionStorage.setItem('deo_auth','1');}
-  else{e.style.display='block';i.value='';i.focus();}
+  // crypto.subtle n'existe qu'en contexte sécurisé (https ou localhost). En file://
+  // ou http://, l'ancienne version levait une TypeError muette : connexion impossible.
+  if(!window.crypto||!window.crypto.subtle||!window.isSecureContext){
+    e.textContent='⚠️ Connexion indisponible : ouvrez l\'application en HTTPS.';
+    e.style.display='block';
+    return;
+  }
+  try{
+    const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(i.value));
+    const h=Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');
+    if(h==='a6f758aec5ac8a4565838d776ec32f4a4e7ff043746647885e295a898d1eaf97'){document.getElementById('login-screen').style.display='none';sessionStorage.setItem('deo_auth','1');}
+    else{e.textContent='❌ Mot de passe incorrect';e.style.display='block';i.value='';i.focus();}
+  }catch(err){
+    e.textContent='⚠️ Erreur de connexion : '+((err&&err.message)||err);
+    e.style.display='block';
+  }
 }
 window.addEventListener('DOMContentLoaded',()=>{if(sessionStorage.getItem('deo_auth')==='1')document.getElementById('login-screen').style.display='none';else setTimeout(()=>document.getElementById('login-input').focus(),100);});
 </script>
@@ -248,15 +260,15 @@ window.addEventListener('DOMContentLoaded',()=>{if(sessionStorage.getItem('deo_a
       <div class="form-group">
         <label class="form-label">Type de journée</label>
         <div class="type-grid">
-          <button class="type-btn" onclick="selectType('Jour Travaillé', this)">✅ Jour Travaillé</button>
-          <button class="type-btn" onclick="selectType('CONGE', this)">🏖 Congé</button>
-          <button class="type-btn" onclick="selectType('RTT', this)">📆 RTT</button>
-          <button class="type-btn" onclick="selectType('ABSENT', this)">❌ Absent</button>
-          <button class="type-btn" onclick="selectType('JOUR FERIE non travaillé', this)">🎉 Jour Férié</button>
-          <button class="type-btn" onclick="selectType('ARRET MALADIE AVEC SUBROGATION', this)">🏥 Maladie (avec subrogation)</button>
-          <button class="type-btn" onclick="selectType('ARRET MALADIE SANS SUBROGATION', this)">🏥 Maladie (sans subrogation)</button>
-          <button class="type-btn" onclick="selectType('congé sans solde', this)">🚫 Congé sans solde</button>
-          <button class="type-btn" onclick="selectType('absences non rémunérées avec retenue sur salaire', this)">💸 Absence non rémunérée</button>
+          <button class="type-btn" data-type="Jour Travaillé" onclick="selectType('Jour Travaillé', this)">✅ Jour Travaillé</button>
+          <button class="type-btn" data-type="CONGE" onclick="selectType('CONGE', this)">🏖 Congé</button>
+          <button class="type-btn" data-type="RTT" onclick="selectType('RTT', this)">📆 RTT</button>
+          <button class="type-btn" data-type="ABSENT" onclick="selectType('ABSENT', this)">❌ Absent</button>
+          <button class="type-btn" data-type="JOUR FERIE non travaillé" onclick="selectType('JOUR FERIE non travaillé', this)">🎉 Jour Férié</button>
+          <button class="type-btn" data-type="ARRET MALADIE AVEC SUBROGATION" onclick="selectType('ARRET MALADIE AVEC SUBROGATION', this)">🏥 Maladie (avec subrogation)</button>
+          <button class="type-btn" data-type="ARRET MALADIE SANS SUBROGATION" onclick="selectType('ARRET MALADIE SANS SUBROGATION', this)">🏥 Maladie (sans subrogation)</button>
+          <button class="type-btn" data-type="congé sans solde" onclick="selectType('congé sans solde', this)">🚫 Congé sans solde</button>
+          <button class="type-btn" data-type="absences non rémunérées avec retenue sur salaire" onclick="selectType('absences non rémunérées avec retenue sur salaire', this)">💸 Absence non rémunérée</button>
         </div>
       </div>
       <div id="heures-form" style="display:none">
@@ -390,6 +402,12 @@ let selectedType = null, selectedDAMode = null;
 let selectedPhotoBase64 = null;
 const DA_MARKER = '[[RETENUE-DA]]';
 const COMPTEUR_MARKER = '[[COMPTEUR-DA]]';
+// Année de référence du classeur et de l'API. Source unique : à changer ici,
+// dans les noms d'onglets et dans le champ `net2026` du serveur au passage d'exercice.
+const ANNEE = 2026, ANNEE_PREC = ANNEE - 1;
+// Journées affichées, indexées par n° de ligne de la feuille (évite d'injecter
+// du JSON dans les attributs onclick).
+const JOURS_PAR_ROW = {};
 let currentWeekOffset = 0, currentMensSalarie = 'ANATOLE', currentMensMonthOffset = 0;
 let currentCalSalarie = 'ANATOLE', currentCalMonthOffset = 0, calLoadToken = 0;
 let semaineLoadToken = 0, mensuelLoadToken = 0, recapLoadToken = 0;
@@ -483,28 +501,39 @@ function cleanRemarque(raw) {
     .replace(new RegExp('^' + COMPTEUR_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '')
     .trim();
 }
+function escHtml(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 function buildRemarqueBadge(raw, date, style) {
   const cleanRq = cleanRemarque(raw);
   if (!cleanRq) return '';
-  const htmlSafe = cleanRq.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  const jsSafe = cleanRq.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n');
   const extraStyle = style ? ';' + style : '';
-  return '<span class="rq-hint" data-rq="' + htmlSafe + '"'
-    + ' style="display:inline-block;vertical-align:middle;cursor:pointer' + extraStyle + '"'
-    + ' onclick="event.stopPropagation(); afficherRemarque(\'' + date + '\', \'' + jsSafe + '\')">💬</span>';
+  return '<span class="rq-hint" data-rq="' + escHtml(cleanRq) + '" data-date="' + escHtml(date) + '"'
+    + ' style="display:inline-block;vertical-align:middle;cursor:pointer' + extraStyle + '">💬</span>';
 }
 function buildImageBadge(photo, date, style) {
   if (!photo || !photo.thumbUrl) return '';
-  const url = photo.thumbUrl;
-  const viewUrl = photo.viewUrl || url;
   const extraStyle = style ? ';' + style : '';
-  return '<span class="img-hint" style="display:inline-block;vertical-align:middle' + extraStyle + '">'
-    + '<span title="Cliquer pour voir la photo HD" onclick="event.stopPropagation(); window.open(\'' + viewUrl + '\',\'_blank\')">📷</span>'
+  return '<span class="img-hint" data-view="' + escHtml(photo.viewUrl || photo.thumbUrl) + '" title="Cliquer pour voir la photo HD" style="display:inline-block;vertical-align:middle' + extraStyle + '">'
+    + '<span>📷</span>'
     + '<span class="img-pop">'
-    + '<img src="' + url + '" alt="Photo ' + date + '" loading="lazy">'
-    + '<div class="legende">' + date + ' — cliquer pour la HD</div>'
+    + '<img src="' + escHtml(photo.thumbUrl) + '" alt="Photo ' + escHtml(date) + '" loading="lazy">'
+    + '<div class="legende">' + escHtml(date) + ' — cliquer pour la HD</div>'
     + '</span></span>';
 }
+// Délégation au niveau document, en phase de capture : intercepte les clics sur
+// les badges avant la ligne cliquable qui les contient, et évite d'écrire du
+// code JS (donc du texte utilisateur) dans les attributs HTML.
+document.addEventListener('click', function (e) {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const rq = t.closest('.rq-hint');
+  if (rq) { e.preventDefault(); e.stopPropagation(); afficherRemarque(rq.dataset.date || '', rq.dataset.rq || ''); return; }
+  const img = t.closest('.img-hint');
+  if (img && img.dataset.view) { e.preventDefault(); e.stopPropagation(); window.open(img.dataset.view, '_blank', 'noopener'); }
+}, true);
 
 // ═══════════════════════════════════════════════════════════════
 // MATRICE NATURE
@@ -533,12 +562,31 @@ function calAbbr(t) { return CAL_ABBR[t] || (t ? t.substring(0,4) : ''); }
 // ═══════════════════════════════════════════════════════════════
 // JOURS FÉRIÉS
 // ═══════════════════════════════════════════════════════════════
-const JOURS_FERIES_FR = new Set([
-  '2025-1-1','2025-4-21','2025-5-1','2025-5-8','2025-5-29','2025-6-9','2025-7-14','2025-8-15','2025-11-1','2025-11-11','2025-12-25',
-  '2026-1-1','2026-4-6','2026-5-1','2026-5-8','2026-5-14','2026-5-25','2026-7-14','2026-8-15','2026-11-1','2026-11-11','2026-12-25',
-  '2027-1-1','2027-3-29','2027-5-1','2027-5-8','2027-5-6','2027-5-17','2027-7-14','2027-8-15','2027-11-1','2027-11-11','2027-12-25'
-]);
-function estFerieDate(d) { return JOURS_FERIES_FR.has(d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate()); }
+// Calcul des jours fériés français (métropole), valable pour toute année.
+// Remplace la table figée 2025-2027, qui ne connaissait plus aucun férié en 2028.
+function paques(an) {
+  const a = an % 19, b = Math.floor(an / 100), c = an % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mois = Math.floor((h + l - 7 * m + 114) / 31);
+  return new Date(an, mois - 1, ((h + l - 7 * m + 114) % 31) + 1);
+}
+const FERIES_CACHE = {};
+function joursFeries(an) {
+  if (FERIES_CACHE[an]) return FERIES_CACHE[an];
+  const p = paques(an);
+  const plus = n => { const x = new Date(p); x.setDate(p.getDate() + n); return x; };
+  const liste = [
+    new Date(an, 0, 1), plus(1), new Date(an, 4, 1), new Date(an, 4, 8), plus(39),
+    plus(50), new Date(an, 6, 14), new Date(an, 7, 15), new Date(an, 10, 1),
+    new Date(an, 10, 11), new Date(an, 11, 25)
+  ];
+  const set = new Set(liste.map(d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate()));
+  FERIES_CACHE[an] = set;
+  return set;
+}
+function estFerieDate(d) { return joursFeries(d.getFullYear()).has(d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate()); }
 function estTypeMaladie(t) { return t === 'ARRET TRAVAIL MALADIE' || t === 'ARRET MALADIE AVEC SUBROGATION' || t === 'ARRET MALADIE SANS SUBROGATION'; }
 function estMaladieAvecSubrogation(t) { return t === 'ARRET MALADIE AVEC SUBROGATION'; }
 function estMaladieSansSubrogation(t) { return t === 'ARRET MALADIE SANS SUBROGATION'; }
@@ -600,8 +648,8 @@ function renderSoldeCumul(r, ajustementMin) {
   const bg = pos ? '#E8F5E9' : 'var(--red-l)';
   const cell = (b, v, l) => '<div style="text-align:center;background:' + b + ';border-radius:8px;padding:6px 10px"><div style="font-size:12px;font-weight:700">' + v + '</div><div style="font-size:9px;color:var(--text2)">' + l + '</div></div>';
   let h = '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed #A5D6A7"><div style="font-size:11px;color:var(--text2);margin-bottom:6px">📊 Solde depuis le 01/01 (report 2025 inclus)</div><div style="display:flex;gap:8px;flex-wrap:wrap">';
-  h += cell('var(--gray-l)', r.report, 'Report 2025');
-  h += cell('var(--blue-l)', '+' + r.acquis, 'Acquis 2026');
+  h += cell('var(--gray-l)', r.report, 'Report ' + ANNEE_PREC);
+  h += cell('var(--blue-l)', '+' + r.acquis, 'Acquis ' + ANNEE);
   h += cell('#FFF8E1', '-' + r.pris, 'RTT pris (' + r.rttPris + 'j)');
   if (ajustementMin > 0) h += cell('var(--amber-l)', '-' + minsToStr2(ajustementMin), 'Départ anticipé');
   h += '<div style="flex:1;text-align:center;border-radius:8px;padding:6px 12px;background:' + bg + ';border:2px solid ' + c + '"><div style="font-size:18px;font-weight:700;color:' + c + '">' + soldeAjusteStr + '</div><div style="font-size:9px;font-weight:600;color:' + c + '">SOLDE FINAL (' + soldeAjusteEnJours + 'j)</div></div></div></div>';
@@ -642,10 +690,11 @@ async function loadSolde() {
   }
   CACHE.solde = data;
   const dettes = {};
-  for (const s of data.salaries) {
+  // En parallèle : les trois appels `mois` séquentiels additionnaient leur latence.
+  await Promise.all(data.salaries.map(async s => {
     const nomKey = s.nom.trim().toUpperCase();
     dettes[nomKey] = await calculerDetteDepartAnticipe(nomKey, 0);
-  }
+  }));
   CACHE.dettesDA = dettes;
   renderSoldeData(data, dettes);
 }
@@ -661,6 +710,8 @@ function renderSoldeData(data, dettes) {
     const detteDA = dettes[nomKey] || 0;
     const soldeAdjMin = strToMin(s.solde) - detteDA;
     const soldeAdjStr = detteDA > 0 ? minsToStr2(soldeAdjMin) : s.solde;
+    // Couleur et badge suivent le montant réellement affiché, pas le solde brut du serveur.
+    const soldePos = soldeAdjMin >= 0;
 
     let solHtml = s.solidarite && s.solidarite.found
       ? '<div style="margin-top:8px;background:rgba(21,101,192,.08);border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:8px"><span style="font-size:15px">🤝</span><div style="font-size:12px;color:var(--text)">Journée de solidarité : <strong style="color:var(--blue)">' + s.solidarite.date + '</strong></div></div>'
@@ -683,11 +734,11 @@ function renderSoldeData(data, dettes) {
       congesHtml = '<div style="margin-top:8px;background:white;border-radius:8px;padding:8px 10px"><div style="font-size:11px;color:var(--text2);margin-bottom:4px">🏖 Congés payés — ' + c.periodeDebut + ' → ' + c.periodeFin + '</div><div style="display:flex;gap:10px;font-size:12px"><div>Acquis : <strong>' + c.acquis + 'j</strong></div><div>Pris : <strong>' + c.pris + 'j</strong></div><div>Restant : <strong style="color:' + rc + '">' + c.restant + 'j</strong></div></div></div>';
     }
 
-    html += '<div class="solde-card ' + (s.positif ? 'positif' : 'negatif') + '"><div style="display:flex;align-items:center;justify-content:space-between"><span class="solde-nom">' + s.nom + '</span><span class="solde-badge ' + (s.positif ? 'positif' : 'negatif') + '">' + s.statut + '</span></div>'
+    html += '<div class="solde-card ' + (soldePos ? 'positif' : 'negatif') + '"><div style="display:flex;align-items:center;justify-content:space-between"><span class="solde-nom">' + s.nom + '</span><span class="solde-badge ' + (soldePos ? 'positif' : 'negatif') + '">' + s.statut + '</span></div>'
       + '<div class="solde-grid">'
-      + '<div class="solde-item"><div class="solde-item-label">Net 2026</div><div class="solde-item-val ' + (parseFloat(s.net2026) >= 0 ? 'positif' : 'negatif') + '">' + s.net2026 + '</div></div>'
-      + '<div class="solde-item"><div class="solde-item-label">Report 2025</div><div class="solde-item-val neutral">' + s.report + '</div></div>'
-      + '<div class="solde-item"><div class="solde-item-label">Solde final</div><div class="solde-item-val ' + (s.positif ? 'positif' : 'negatif') + '">' + soldeAdjStr + (detteDA > 0 ? '<div style="font-size:9px;opacity:.7;margin-top:2px">(dont ' + minsToStr2(detteDA) + ' DA)</div>' : '') + '</div></div>'
+      + '<div class="solde-item"><div class="solde-item-label">Net ' + ANNEE + '</div><div class="solde-item-val ' + (parseFloat(s.net2026) >= 0 ? 'positif' : 'negatif') + '">' + s.net2026 + '</div></div>'
+      + '<div class="solde-item"><div class="solde-item-label">Report ' + ANNEE_PREC + '</div><div class="solde-item-val neutral">' + s.report + '</div></div>'
+      + '<div class="solde-item"><div class="solde-item-label">Solde final</div><div class="solde-item-val ' + (soldePos ? 'positif' : 'negatif') + '">' + soldeAdjStr + (detteDA > 0 ? '<div style="font-size:9px;opacity:.7;margin-top:2px">(dont ' + minsToStr2(detteDA) + ' DA)</div>' : '') + '</div></div>'
       + '</div>'
       + '<div style="margin-top:10px;font-size:12px;color:var(--text2);display:flex;justify-content:space-between"><span>📅 Mois en cours : <strong>' + s.mois + '</strong></span><span>' + s.jours + '</span></div>'
       + solHtml + congesHtml + recupHtml + '</div>';
@@ -763,7 +814,8 @@ function renderSemaine(jours, sal = currentSalarie) {
     const isCompteur = isT && j.remarque && j.remarque.startsWith(COMPTEUR_MARKER) && j.ecart && j.ecart.startsWith('-');
     const rqBadge = buildRemarqueBadge(j.remarque, j.date);
     const imgBadge = buildImageBadge(j.photo, j.date);
-    html += '<div class="jour-row ' + typeToClass(t) + ' ' + (j.isToday ? 'today' : '') + '" onclick="openSaisie(' + JSON.stringify(j).replace(/"/g,'&quot;') + ')">'
+    JOURS_PAR_ROW[j.row] = j;
+    html += '<div class="jour-row ' + typeToClass(t) + ' ' + (j.isToday ? 'today' : '') + '" onclick="ouvrirSaisieRow(' + j.row + ')">'
       + (j.isToday ? '<span class="today-badge">AUJOURD\'HUI</span>' : '')
       + '<div class="jour-date">' + j.date.substring(0,5) + '</div>'
       + '<div class="jour-nom">' + (jc[j.jour] || j.jour) + '</div>'
@@ -778,8 +830,8 @@ function renderSemaine(jours, sal = currentSalarie) {
   }
   if (nJ > 0) {
     html += '<div style="margin-top:12px;background:var(--blue-l);border-radius:10px;padding:12px"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div style="text-align:center;background:white;border-radius:8px;padding:8px"><div style="font-size:10px;color:var(--text2)">H. effectuées</div><div style="font-size:17px;font-weight:700;color:var(--blue)">' + minToStr(tTrav) + '</div></div><div style="text-align:center;background:white;border-radius:8px;padding:8px"><div style="font-size:10px;color:var(--text2)">Écart</div><div style="font-size:17px;font-weight:700;color:' + (tEcart>=0?'var(--green)':'var(--red)') + '">' + minToStr(tEcart) + '</div></div>';
-    if (sal !== 'ANTONIO') html += '<div style="text-align:center;background:white;border-radius:8px;padding:8px"><div style="font-size:10px;color:var(--text2)">Maj. 25%</div><div style="font-size:17px;font-weight:700">' + minToStr(tMaj) + '</div></div><div style="text-align:center;background:var(--blue);border-radius:8px;padding:8px;grid-column:1/-1"><div style="font-size:10px;color:rgba(255,255,255,.8)">Total</div><div style="font-size:20px;font-weight:700;color:white">' + minToStr(totF) + '</div></div>';
-    else html += '<div style="text-align:center;background:var(--blue);border-radius:8px;padding:8px;grid-column:1/-1"><div style="font-size:10px;color:rgba(255,255,255,.8)">Total</div><div style="font-size:20px;font-weight:700;color:white">' + minToStr(tTrav) + '</div></div>';
+    if (sal !== 'ANTONIO') html += '<div style="text-align:center;background:white;border-radius:8px;padding:8px"><div style="font-size:10px;color:var(--text2)">Maj. 25%</div><div style="font-size:17px;font-weight:700">' + minToStr(tMaj) + '</div></div><div style="text-align:center;background:var(--blue);border-radius:8px;padding:8px;grid-column:1/-1"><div style="font-size:10px;color:rgba(255,255,255,.8)">Total base + maj.</div><div style="font-size:20px;font-weight:700;color:white">' + minToStr(totF) + '</div></div>';
+    else html += '<div style="text-align:center;background:var(--blue);border-radius:8px;padding:8px;grid-column:1/-1"><div style="font-size:10px;color:rgba(255,255,255,.8)">Total base</div><div style="font-size:20px;font-weight:700;color:white">' + minToStr(tTrav) + '</div></div>';
     html += '</div></div>';
   }
   el.innerHTML = html + '</div>';
@@ -795,7 +847,25 @@ function afficherRemarque(date, texte) {
     document.body.appendChild(m);
   }
   const clean = cleanRemarque(texte);
-  m.innerHTML = '<div style="background:white;border-radius:14px;padding:20px;max-width:320px;width:100%"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><div style="font-size:13px;font-weight:700;color:var(--blue)">💬 Remarque — ' + date + '</div><button onclick="document.getElementById(\'remarque-modal\').style.display=\'none\'" style="background:none;border:none;font-size:18px;color:#999;cursor:pointer">✕</button></div><div style="font-size:14px;color:#263238;line-height:1.5;white-space:pre-wrap">' + clean + '</div></div>';
+  // Construit par le DOM : le texte de la remarque n'est plus interprété comme du HTML.
+  m.textContent = '';
+  const carte = document.createElement('div');
+  carte.style.cssText = 'background:white;border-radius:14px;padding:20px;max-width:320px;width:100%';
+  const entete = document.createElement('div');
+  entete.style.cssText = 'display:flex;justify-content:space-between;margin-bottom:10px';
+  const titre = document.createElement('div');
+  titre.style.cssText = 'font-size:13px;font-weight:700;color:var(--blue)';
+  titre.textContent = '💬 Remarque — ' + date;
+  const fermer = document.createElement('button');
+  fermer.textContent = '✕';
+  fermer.style.cssText = 'background:none;border:none;font-size:18px;color:#999;cursor:pointer';
+  fermer.onclick = () => { m.style.display = 'none'; };
+  entete.appendChild(titre); entete.appendChild(fermer);
+  const corps = document.createElement('div');
+  corps.style.cssText = 'font-size:14px;color:#263238;line-height:1.5;white-space:pre-wrap';
+  corps.textContent = clean;
+  carte.appendChild(entete); carte.appendChild(corps);
+  m.appendChild(carte);
   m.style.display = 'flex';
 }
 
@@ -808,6 +878,10 @@ function previewPhoto(input) {
   const reader = new FileReader();
   reader.onload = function(e) {
     const img = new Image();
+    img.onerror = function() {
+      showToast('❌ Image illisible — utilisez un JPEG ou un PNG (les HEIC d\'iPhone ne sont pas décodables)', 6000);
+      resetPhotoForm();
+    };
     img.onload = function() {
       const MAX = 1280;
       let w = img.width, h = img.height;
@@ -848,6 +922,8 @@ function resetPhotoForm() {
 // ═══════════════════════════════════════════════════════════════
 // SAISIE
 // ═══════════════════════════════════════════════════════════════
+function ouvrirSaisieRow(row) { const j = JOURS_PAR_ROW[row]; if (j) openSaisie(j); }
+function ouvrirSaisieCalRow(row) { const j = JOURS_PAR_ROW[row]; if (j) openSaisieFromCalendrier(j); }
 function openSaisie(jour) {
   if (jour.jour === 'sam' || jour.jour === 'dim') return;
   currentSaisieRow = jour;
@@ -856,7 +932,7 @@ function openSaisie(jour) {
   document.getElementById('saisie-date-label').textContent = jour.date + ' · ' + jour.jour;
   document.getElementById('saisie-sal-label').textContent = currentSalarie;
   document.querySelectorAll('.type-btn:not(.da-btn)').forEach(b => b.classList.remove('selected'));
-  if (jour.type) { selectedType = jour.type; document.querySelectorAll('.type-btn:not(.da-btn)').forEach(b => { if (b.textContent.includes(jour.type)) b.classList.add('selected'); }); }
+  if (jour.type) { selectedType = jour.type; document.querySelectorAll('.type-btn:not(.da-btn)').forEach(b => { if (b.dataset.type === jour.type) b.classList.add('selected'); }); }
   document.getElementById('f-fin').value = (jour.fin && jour.fin !== '00:00' && jour.fin !== '') ? jour.fin : ((currentSalarie === 'ANTONIO' && jour.jour !== 'ven') ? '17:00' : '16:00');
   document.getElementById('f-arrivee').value = (jour.arrivee && jour.arrivee !== '00:00' && jour.arrivee !== '') ? jour.arrivee : '08:00';
   const raw = jour.remarque || '';
@@ -1088,7 +1164,7 @@ function renderMensuel(jours, sal, moisNom, semainesCompletes, recupGlobal, ijss
         if (t === 'journee solidarité travaillé' && j.travaille) { const x = parseDur(j.travaille); wTrav += x; wTravHS += x; }
         if (estAssimile(t)) {
           wAssim += bj; wBase += bj;
-          if (isF) wFer += bj; else if (isR) wRtt += bj; else if (isC) { wCong += bj; wTravHS += bj; }
+          if (isF) wFer += bj; else if (isR) wRtt += bj; else if (isC) { wCong += bj; } // un congé ne génère pas d'heures sup
           if (duMois) { tAssim += bj; wBaseM += bj; }
         } else if (estNeutralise(t)) {
         } else if (t !== 'week end') {
@@ -1160,8 +1236,8 @@ function renderMensuel(jours, sal, moisNom, semainesCompletes, recupGlobal, ijss
 
   window.__lastMensuelArgs = [jours, sal, moisNom, semainesCompletes, recupGlobal, ijssServeur, currentMensMonthOffset];
   const header = sal === 'ANTONIO'
-    ? '<tr><th>Date</th><th>Jour</th><th>Type</th><th>Travaillé</th><th>Écart</th><th>Total sem.</th></tr>'
-    : '<tr><th>Date</th><th>Jour</th><th>Type</th><th>Travaillé</th><th>Écart</th><th>Récup.</th><th>Total sem.</th></tr>';
+    ? '<tr><th>Date</th><th>Jour</th><th>Type</th><th>Travaillé</th><th>Écart</th><th>Total base</th></tr>'
+    : '<tr><th>Date</th><th>Jour</th><th>Type</th><th>Travaillé</th><th>Écart</th><th>Récup.</th><th>Total base</th></tr>';
 
   let html = '<div class="card" style="overflow-x:auto"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><span style="font-weight:700;font-size:15px;color:var(--blue)">' + sal + '</span><span style="font-weight:600;font-size:13px;color:var(--text2)">' + moisNom.charAt(0).toUpperCase() + moisNom.slice(1) + '</span></div><table class="mens-table">' + header + rows + '</table></div>';
 
@@ -1246,7 +1322,7 @@ function renderRecap(sal, data, solData, datesTypes) {
       ? '<div class="card" style="margin-bottom:10px;background:var(--blue-l)"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:18px">🤝</span><div><div style="font-size:11px;color:var(--text2)">Journée de solidarité</div><div style="font-size:14px;font-weight:700;color:var(--blue)">Effectuée le ' + solData.date + '</div></div></div></div>'
       : '<div class="card" style="margin-bottom:10px;background:var(--amber-l)"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:18px">⚠️</span><div style="font-size:13px;font-weight:600;color:var(--amber)">Solidarité non effectuée</div></div></div>';
   }
-  let html = '<div class="card" style="margin-bottom:10px;text-align:center"><div style="font-size:16px;font-weight:700;color:var(--blue)">' + sal + '</div><div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px">Récap annuel 2026</div></div><div class="card" style="margin-bottom:10px"><button class="btn-save" onclick="telechargerPdfSalarie()" id="btn-pdf-salarie">📄 Télécharger le rapport PDF — ' + sal + '</button></div>' + solHtml;
+  let html = '<div class="card" style="margin-bottom:10px;text-align:center"><div style="font-size:16px;font-weight:700;color:var(--blue)">' + sal + '</div><div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px">Récap annuel ' + ANNEE + '</div></div><div class="card" style="margin-bottom:10px"><button class="btn-save" onclick="telechargerPdfSalarie()" id="btn-pdf-salarie">📄 Fiche solde PDF — ' + sal + '</button></div>' + solHtml;
   html += '<div class="card" style="overflow-x:auto"><table class="recap-table"><thead><tr>';
   if (!isA) html += '<th>Mois</th><th>H.Sup Maj.</th><th>J.RTT</th><th>J.Abs</th><th>Congés</th>';
   else html += '<th>Mois</th><th>J.Abs</th><th>H.Abs</th><th>J.W-E</th><th>H.W-E</th><th>Congés</th>';
@@ -1291,7 +1367,7 @@ function construireListesDates(dt, sd) {
     { k: 'absenceNonRemuneree', t: '💸 Abs. non rém.', c: 'var(--amber)', b: 'var(--amber-l)', l: dt.absenceNonRemuneree },
     { k: 'weekend', t: '📅 H.W-E', c: 'var(--blue)', b: 'var(--blue-l)', l: dt.weekend }
   ];
-  let h = '<div class="card"><div class="card-title">📋 Détail des dates 2026</div>';
+  let h = '<div class="card"><div class="card-title">📋 Détail des dates ' + ANNEE + '</div>';
   for (const s of secs) {
     const n = s.l ? s.l.length : 0;
     const tl = (s.k === 'weekend' && dt.totalHWeekend) ? ' · ' + dt.totalHWeekend : '';
@@ -1425,9 +1501,10 @@ function renderCalCell(j, month) {
     'border-radius:50%;width:16px;height:16px;display:flex;align-items:center;' +
     'justify-content:center;font-size:10px;box-shadow:0 1px 3px rgba(0,0,0,.2);z-index:2');
 
+  JOURS_PAR_ROW[j.row] = j;
   return '<div class="cal-cell" style="cursor:pointer;position:relative;background:' +
     (inM ? bg : '#F5F7FA') + ';opacity:' + (inM ? 1 : 0.4) + '" ' +
-    'onclick="openSaisieFromCalendrier(' + JSON.stringify(j).replace(/"/g, '&quot;') + ')">'
+    'onclick="ouvrirSaisieCalRow(' + j.row + ')">'
     + imgBadge
     + rqBadge
     + '<div class="cal-daynum">' + dd + '</div><div class="cal-extra">' + ex + '</div></div>';
@@ -1525,28 +1602,23 @@ async function telechargerPdfCalendrier() {
     }
     calH += '</table><div style="background:#1565C0;color:white;border-radius:8px;padding:12px;text-align:center;margin-top:12px"><div style="font-size:12px;opacity:.8">Total du mois</div><div style="font-size:24px;font-weight:700;margin-top:4px">' + mh(totM) + '</div></div>';
     const pdfHtml = '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;color:#263238;padding:20px;margin:0}h1{color:#1565C0;font-size:18px;margin-bottom:4px}.sub{color:#607D8B;font-size:12px;margin-bottom:16px}</style></head><body><h1>D ECO OUEST — ' + currentCalSalarie + ' — ' + moisNomFr + '</h1><div class="sub">Généré le ' + new Date().toLocaleDateString('fr-FR') + '</div>' + calH + '</body></html>';
-    const encoded = encodeURIComponent(pdfHtml.replace(/\n\s*/g, '').replace(/>\s+</g, '><'));
-    const CHUNK = 1600;
-    const total = Math.ceil(encoded.length / CHUNK);
-    let finalR = null;
-    for (let i = 0; i < total; i++) {
-      const chunk = encoded.substring(i * CHUNK, (i+1) * CHUNK);
-      btn.textContent = '⏳ ' + Math.round((i+1)/total*100) + '%...';
-      const r = await apiGet({ action: 'pdf_mensuel_chunk', salarie: currentCalSalarie, chunk, idx: i, total });
-      if (!r || !r.ok) { showToast('❌ Erreur PDF', 4000); break; }
-      if (i === total - 1) finalR = r;
-    }
-    if (finalR && finalR.base64) {
+    const htmlPdf = pdfHtml.replace(/\n\s*/g, '').replace(/>\s+</g, '><');
+    const nomFichier = 'Calendrier_' + currentCalSalarie + '_' + moisNomFr.replace(/ /g,'_') + '.pdf';
+    btn.textContent = '⏳ Génération...';
+    // Un seul POST : l'ancien découpage en morceaux butait sur la limite de
+    // 9 Ko par valeur de PropertiesService côté Apps Script.
+    const finalR = await apiPost({ action: 'pdf_html', html: htmlPdf, filename: nomFichier }, 120000);
+    if (!finalR || !finalR.ok) { showToast('❌ Erreur PDF : ' + ((finalR && finalR.error) || 'sans réponse du serveur'), 5000); return; }
+    if (finalR.base64) {
       const a = document.createElement('a');
       a.href = 'data:application/pdf;base64,' + finalR.base64;
-      a.download = 'Calendrier_' + currentCalSalarie + '_' + moisNomFr.replace(/ /g,'_') + '.pdf';
+      a.download = finalR.filename || nomFichier;
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       showToast('✅ PDF téléchargé !', 2000);
     }
   } catch(err) { showToast('❌ ' + err.message, 4000); }
   finally { btn.disabled = false; btn.textContent = '📄 Télécharger en PDF'; }
 }
-
 // ═══════════════════════════════════════════════════════════════
 // PDF SOLDE
 // ═══════════════════════════════════════════════════════════════
@@ -1559,27 +1631,26 @@ async function telechargerPdfSolde() {
     const date = new Date().toLocaleDateString('fr-FR');
     let salRows = '';
     for (const s of data.salaries) {
-      const c = s.positif ? '#2E7D32' : '#C62828';
+      // Même montant que l'écran : la déduction de départ anticipé est appliquée ici aussi.
+      const dette = (CACHE.dettesDA || {})[s.nom.trim().toUpperCase()] || 0;
+      const soldeMin = strToMin(s.solde) - dette;
+      const soldeTxt = dette > 0 ? minsToStr2(soldeMin) : s.solde;
+      const positif = soldeMin >= 0;
+      const c = positif ? '#2E7D32' : '#C62828';
       const sd = s.solidarite || { found: false };
       const sl = sd.found ? '<tr><td colspan="2" style="font-size:10px;color:#1565C0">🤝 Solidarité : ' + sd.date + '</td></tr>' : '<tr><td colspan="2" style="font-size:10px;color:#E65100">⚠️ Solidarité non effectuée</td></tr>';
-      salRows += '<div style="background:' + (s.positif ? '#E8F5E9' : '#FFEBEE') + ';border-left:4px solid ' + c + ';border-radius:8px;padding:14px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-size:16px;font-weight:700;color:#263238">' + s.nom + '</span><span style="background:' + c + ';color:white;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:600">' + s.statut + '</span></div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr><td style="padding:4px 0;color:#607D8B">Net 2026</td><td style="text-align:right;font-weight:600">' + s.net2026 + '</td><td style="padding:4px 8px;color:#607D8B">Report 2025</td><td style="text-align:right;font-weight:600">' + s.report + '</td></tr><tr><td style="padding:4px 0;color:#607D8B">Solde final</td><td style="text-align:right;font-weight:700;color:' + c + ';font-size:14px">' + s.solde + '</td><td style="padding:4px 8px;color:#607D8B">Mois</td><td style="text-align:right;font-weight:600">' + s.mois + '</td></tr>' + sl + '</table></div>';
+      salRows += '<div style="background:' + (positif ? '#E8F5E9' : '#FFEBEE') + ';border-left:4px solid ' + c + ';border-radius:8px;padding:14px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-size:16px;font-weight:700;color:#263238">' + s.nom + '</span><span style="background:' + c + ';color:white;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:600">' + s.statut + '</span></div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr><td style="padding:4px 0;color:#607D8B">Net ' + ANNEE + '</td><td style="text-align:right;font-weight:600">' + s.net2026 + '</td><td style="padding:4px 8px;color:#607D8B">Report ' + ANNEE_PREC + '</td><td style="text-align:right;font-weight:600">' + s.report + '</td></tr><tr><td style="padding:4px 0;color:#607D8B">Solde final</td><td style="text-align:right;font-weight:700;color:' + c + ';font-size:14px">' + soldeTxt + (dette > 0 ? ' (dont ' + minsToStr2(dette) + ' DA)' : '') + '</td><td style="padding:4px 8px;color:#607D8B">Mois</td><td style="text-align:right;font-weight:600">' + s.mois + '</td></tr>' + sl + '</table></div>';
     }
     const pdfHtml = '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;color:#263238;padding:20px;margin:0}h1{color:#1565C0;font-size:20px}.sub{color:#607D8B;font-size:12px;margin-bottom:20px}</style></head><body><h1>🏗️ D ECO OUEST — Solde Global</h1><div class="sub">Généré le ' + date + '</div>' + salRows + '</body></html>';
-    const encoded = encodeURIComponent(pdfHtml.replace(/\n\s*/g, '').replace(/>\s+</g, '><'));
-    const CHUNK = 1600;
-    const total = Math.ceil(encoded.length / CHUNK);
-    let finalR = null;
-    for (let i = 0; i < total; i++) {
-      const chunk = encoded.substring(i * CHUNK, (i+1) * CHUNK);
-      btn.textContent = '⏳ ' + Math.round((i+1)/total*100) + '%...';
-      const r = await apiGet({ action: 'pdf_mensuel_chunk', salarie: 'ANATOLE', chunk, idx: i, total });
-      if (!r || !r.ok) { showToast('❌ Erreur PDF', 4000); return; }
-      if (i === total - 1) finalR = r;
-    }
-    if (finalR && finalR.base64) {
+    const htmlPdf = pdfHtml.replace(/\n\s*/g, '').replace(/>\s+</g, '><');
+    const nomFichier = 'Solde_Global_' + date.replace(/\//g,'-') + '.pdf';
+    btn.textContent = '⏳ Génération...';
+    const finalR = await apiPost({ action: 'pdf_html', html: htmlPdf, filename: nomFichier }, 120000);
+    if (!finalR || !finalR.ok) { showToast('❌ Erreur PDF : ' + ((finalR && finalR.error) || 'sans réponse du serveur'), 5000); return; }
+    if (finalR.base64) {
       const a = document.createElement('a');
       a.href = 'data:application/pdf;base64,' + finalR.base64;
-      a.download = 'Solde_Global_' + date.replace(/\//g,'-') + '.pdf';
+      a.download = finalR.filename || nomFichier;
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       showToast('✅ PDF téléchargé !', 2000);
     }
@@ -1653,27 +1724,21 @@ async function telechargerPdfMensuel() {
     const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
     const b64 = dataUrl.split(',')[1];
     const htmlWrap = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:10mm}body{margin:0;padding:0;font-family:Arial,sans-serif}h1{color:#1565C0;font-size:16px;margin:0 0 4px}.sub{color:#607D8B;font-size:11px;margin-bottom:10px}img{width:100%;display:block}</style></head><body><h1>D ECO OUEST — ' + currentMensSalarie + ' — ' + moisNomFr + '</h1><div class="sub">Généré le ' + new Date().toLocaleDateString('fr-FR') + '</div><img src="data:image/jpeg;base64,' + b64 + '"></body></html>';
-    const encoded = encodeURIComponent(htmlWrap);
-    const CHUNK = 3200;
-    const total = Math.ceil(encoded.length / CHUNK);
-    let finalR = null;
-    for (let i = 0; i < total; i++) {
-      const chunk = encoded.substring(i * CHUNK, (i+1) * CHUNK);
-      btn.textContent = '📤 ' + Math.round((i+1)/total*100) + '%';
-      const r = await apiGet({ action: 'pdf_mensuel_chunk', salarie: currentMensSalarie, chunk, idx: i, total });
-      if (!r || !r.ok) { showToast('❌ Erreur chunk ' + i, 4000); break; }
-      if (i === total - 1) finalR = r;
-    }
-    if (finalR && finalR.base64) {
+    const nomFichier = 'Mensuel_' + currentMensSalarie + '_' + moisNom.replace(/ /g,'_') + '.pdf';
+    btn.textContent = '⏳ Génération...';
+    // Un seul POST : le découpage en morceaux dépassait la limite de 9 Ko par
+    // valeur de PropertiesService côté Apps Script.
+    const finalR = await apiPost({ action: 'pdf_html', html: htmlWrap, filename: nomFichier }, 180000);
+    if (!finalR || !finalR.ok) { showToast('❌ Erreur PDF : ' + ((finalR && finalR.error) || 'sans réponse du serveur'), 6000); return; }
+    if (finalR.base64) {
       const a = document.createElement('a');
       a.href = 'data:application/pdf;base64,' + finalR.base64;
-      a.download = 'Mensuel_' + currentMensSalarie + '_' + moisNom.replace(/ /g,'_') + '.pdf';
+      a.download = finalR.filename || nomFichier;
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       showToast('✅ PDF téléchargé !', 2000);
     } else {
       showToast('❌ PDF non généré', 4000);
-    }
-  } catch(err) { showToast('❌ ' + err.message, 4000); }
+    }  } catch(err) { showToast('❌ ' + err.message, 4000); }
   finally { btn.disabled = false; btn.textContent = '📄 Télécharger le mois en PDF'; }
 }
 
@@ -1737,6 +1802,13 @@ function reinitialiserConfig() { localStorage.removeItem('deo_api_url'); API_URL
 // REFRESH
 // ═══════════════════════════════════════════════════════════════
 function refreshAll() {
+  // Ne pas recharger pendant une saisie : loadSemaine appelle hideSaisie(),
+  // ce qui effaçait la photo choisie et le travail en cours.
+  const saisie = document.getElementById('saisie-page');
+  if (saisie && saisie.style.display === 'block') {
+    showToast('⚠️ Terminez ou annulez la saisie en cours avant de synchroniser', 3500);
+    return;
+  }
   const a = document.querySelector('.page.active').id;
   if (a === 'page-solde') loadSolde();
   if (a === 'page-semaine') loadSemaine(currentSalarie);
@@ -1750,6 +1822,8 @@ function refreshAll() {
 // INIT
 // ═══════════════════════════════════════════════════════════════
 window.addEventListener('load', async () => {
+  const pied = document.getElementById('annee-pied');
+  if (pied) pied.textContent = new Date().getFullYear();
   setStatus('Connexion...');
   await loadSolde();
 });
