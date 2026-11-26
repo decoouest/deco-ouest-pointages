@@ -731,7 +731,9 @@ function renderSoldeData(data, dettes) {
     if (s.conges && s.conges.ok) {
       const c = s.conges;
       const rc = c.restant < 0 ? 'var(--red)' : 'var(--green)';
-      congesHtml = '<div style="margin-top:8px;background:white;border-radius:8px;padding:8px 10px"><div style="font-size:11px;color:var(--text2);margin-bottom:4px">🏖 Congés payés — ' + c.periodeDebut + ' → ' + c.periodeFin + '</div><div style="display:flex;gap:10px;font-size:12px"><div>Acquis : <strong>' + c.acquis + 'j</strong></div><div>Pris : <strong>' + c.pris + 'j</strong></div><div>Restant : <strong style="color:' + rc + '">' + c.restant + 'j</strong></div></div></div>';
+      const reportN1 = (Number(c.soldeAncien) > 0) ? '<div>Solde N-1 : <strong>' + c.soldeAncien + 'j</strong></div>' : '';
+      const totalDispo = (c.totalDisponible !== undefined && c.totalDisponible !== null) ? '<div>Total : <strong>' + c.totalDisponible + 'j</strong></div>' : '';
+      congesHtml = '<div style="margin-top:8px;background:white;border-radius:8px;padding:8px 10px"><div style="font-size:11px;color:var(--text2);margin-bottom:4px">🏖 Congés payés — ' + c.periodeDebut + ' → ' + c.periodeFin + '</div><div style="display:flex;gap:10px;font-size:12px;flex-wrap:wrap"><div>Acquis : <strong>' + c.acquis + 'j</strong></div>' + reportN1 + totalDispo + '<div>Pris : <strong>' + c.pris + 'j</strong></div><div>Restant : <strong style="color:' + rc + '">' + c.restant + 'j</strong></div></div></div>';
     }
 
     html += '<div class="solde-card ' + (soldePos ? 'positif' : 'negatif') + '"><div style="display:flex;align-items:center;justify-content:space-between"><span class="solde-nom">' + s.nom + '</span><span class="solde-badge ' + (soldePos ? 'positif' : 'negatif') + '">' + s.statut + '</span></div>'
@@ -1323,43 +1325,63 @@ function renderRecap(sal, data, solData, datesTypes) {
       : '<div class="card" style="margin-bottom:10px;background:var(--amber-l)"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:18px">⚠️</span><div style="font-size:13px;font-weight:600;color:var(--amber)">Solidarité non effectuée</div></div></div>';
   }
   let html = '<div class="card" style="margin-bottom:10px;text-align:center"><div style="font-size:16px;font-weight:700;color:var(--blue)">' + sal + '</div><div style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px">Récap annuel ' + ANNEE + '</div></div><div class="card" style="margin-bottom:10px"><button class="btn-save" onclick="telechargerPdfSalarie()" id="btn-pdf-salarie">📄 Fiche solde PDF — ' + sal + '</button></div>' + solHtml;
+  const perC = data.periodeConges || null;
+  // Cellule « Congés » : hors période CIBTP, le jour existe mais n'entre pas
+  // dans le solde de la période en cours (il appartenait à la précédente).
+  const celConges = m => {
+    if (m.dansPeriode === false) {
+      return '<td>' + (m.conges > 0
+        ? '<span title="Hors période CIBTP (1er mai → 30 avril) — rattaché à la période précédente" style="opacity:.4;text-decoration:line-through">' + m.conges + 'j</span>'
+        : '—') + '</td>';
+    }
+    return '<td>' + (m.conges > 0 ? m.conges + 'j' : '—') + '</td>';
+  };
   html += '<div class="card" style="overflow-x:auto"><table class="recap-table"><thead><tr>';
-  if (!isA) html += '<th>Mois</th><th>H.Sup Maj.</th><th>J.RTT</th><th>J.Abs</th><th>Congés</th>';
-  else html += '<th>Mois</th><th>J.Abs</th><th>H.Abs</th><th>J.W-E</th><th>H.W-E</th><th>Congés</th>';
+  if (!isA) html += '<th>Mois</th><th>H.Sup Maj.</th><th>J.RTT</th><th>J.Abs</th><th>Congés CIBTP</th>';
+  else html += '<th>Mois</th><th>J.Abs</th><th>H.Abs</th><th>J.W-E</th><th>H.W-E</th><th>Congés CIBTP</th>';
   html += '</tr></thead><tbody>';
   for (const m of data.mois) {
-    const hD = isA ? (m.jAbsent > 0 || m.hAbsent !== '0:00' || m.conges > 0 || m.jWeTrav > 0) : (m.net && m.net !== '0:00');
+    const hD = isA ? (m.jAbsent > 0 || m.hAbsent !== '0:00' || m.conges > 0 || m.jWeTrav > 0) : ((m.net && m.net !== '0:00') || m.conges > 0 || m.jRtt > 0 || m.jAbsent > 0);
     html += '<tr style="' + (!hD ? 'opacity:.4' : '') + '">';
-    if (!isA) html += '<td><strong>' + m.mois + '</strong></td><td>' + (m.hSupMaj || '—') + '</td><td>' + (m.jRtt > 0 ? m.jRtt + 'j' : '—') + '</td><td>' + (m.jAbsent > 0 ? m.jAbsent + 'j' : '—') + '</td><td>' + (m.conges > 0 ? m.conges + 'j' : '—') + '</td>';
-    else html += '<td><strong>' + m.mois + '</strong></td><td>' + (m.jAbsent > 0 ? m.jAbsent + 'j' : '—') + '</td><td>' + (m.hAbsent && m.hAbsent !== '0:00' ? m.hAbsent : '—') + '</td><td>' + (m.jWeTrav > 0 ? m.jWeTrav + 'j' : '—') + '</td><td>' + (m.hWeTrav && m.hWeTrav !== '0:00' ? m.hWeTrav : '—') + '</td><td>' + (m.conges > 0 ? m.conges + 'j' : '—') + '</td>';
+    if (!isA) html += '<td><strong>' + m.mois + '</strong></td><td>' + (m.hSupMaj || '—') + '</td><td>' + (m.jRtt > 0 ? m.jRtt + 'j' : '—') + '</td><td>' + (m.jAbsent > 0 ? m.jAbsent + 'j' : '—') + '</td>' + celConges(m);
+    else html += '<td><strong>' + m.mois + '</strong></td><td>' + (m.jAbsent > 0 ? m.jAbsent + 'j' : '—') + '</td><td>' + (m.hAbsent && m.hAbsent !== '0:00' ? m.hAbsent : '—') + '</td><td>' + (m.jWeTrav > 0 ? m.jWeTrav + 'j' : '—') + '</td><td>' + (m.hWeTrav && m.hWeTrav !== '0:00' ? m.hWeTrav : '—') + '</td>' + celConges(m);
     html += '</tr>';
   }
   const t = data.total;
   html += '<tr>';
   if (!isA) {
-    const tc = data.mois.reduce((s, m) => s + (parseInt(m.conges) || 0), 0);
+    const tc = data.mois.reduce((s, m) => s + (m.dansPeriode === false ? 0 : (parseInt(m.conges) || 0)), 0);
     html += '<td>TOTAL</td><td>' + t.hSupMaj + '</td><td>' + t.jRtt + 'j</td><td>' + t.jAbsent + 'j</td><td>' + tc + 'j</td>';
   } else {
     let ja = 0, mh = 0, jw = 0, mw = 0, cg = 0;
     for (const m of data.mois) {
       if (m.mois === 'Mois') continue;
-      ja += parseInt(m.jAbsent) || 0; jw += parseInt(m.jWeTrav) || 0; cg += parseInt(m.conges) || 0;
+      ja += parseInt(m.jAbsent) || 0; jw += parseInt(m.jWeTrav) || 0; cg += (m.dansPeriode === false ? 0 : (parseInt(m.conges) || 0));
       const pa = (m.hAbsent || '0:00').split(':'); mh += (parseInt(pa[0])||0)*60 + (parseInt(pa[1])||0);
       const pw = (m.hWeTrav || '0:00').split(':'); mw += (parseInt(pw[0])||0)*60 + (parseInt(pw[1])||0);
     }
     html += '<td>TOTAL</td><td>' + ja + 'j</td><td>' + Math.floor(mh/60) + ':' + ((mh%60).toString().padStart(2,'0')) + '</td><td>' + jw + 'j</td><td>' + Math.floor(mw/60) + ':' + ((mw%60).toString().padStart(2,'0')) + '</td><td>' + cg + 'j</td>';
   }
-  html += '</tr></tbody></table></div>';
-  html += construireListesDates(datesTypes, solData);
+  html += '</tr></tbody></table>';
+  html += '<div style="font-size:10px;color:var(--text2);margin-top:8px;line-height:1.5">Congés CIBTP comptés sur la période ' + (perC ? perC.debut + ' → ' + perC.fin : '1er mai → 30 avril') + '. Les jours barrés appartiennent à la période précédente : ils sont visibles pour information mais exclus du total.</div></div>';
+  html += construireListesDates(datesTypes, solData, perC);
   el.innerHTML = html;
 }
 
-function construireListesDates(dt, sd) {
+function construireListesDates(dt, sd, per) {
   if (!dt || !dt.ok) return '<div class="card"><div class="empty">Impossible de charger le détail</div></div>';
   const sL = (sd && sd.found) ? [{ date: sd.date, jour: '' }] : [];
+  // La liste des congés suit la même règle que le tableau : période CIBTP uniquement.
+  const versDate = s => { const [dd, mm, yy] = String(s).split('/').map(Number); return new Date(yy, mm - 1, dd); };
+  const perD = per ? versDate(per.debut) : null;
+  const perF = per ? versDate(per.fin) : null;
+  const dansPeriode = d => { if (!perD) return true; const x = versDate(d.date); return x >= perD && x <= perF; };
+  const congesTous = dt.conges || [];
+  const congesPeriode = congesTous.filter(dansPeriode);
+  const congesHors = congesTous.filter(d => !dansPeriode(d));
   const secs = [
     { k: 'solidarite', t: '🤝 Solidarité', c: 'var(--blue)', b: 'var(--blue-l)', l: sL },
-    { k: 'conges', t: '🏖 Congés', c: 'var(--green)', b: '#E8F5E9', l: dt.conges },
+    { k: 'conges', t: '🏖 Congés CIBTP', c: 'var(--green)', b: '#E8F5E9', l: congesPeriode, hors: congesHors },
     { k: 'rtt', t: '📆 RTT', c: '#9C27B0', b: '#F3E5F5', l: dt.rtt },
     { k: 'maladie', t: '🏥 Maladie', c: 'var(--red)', b: '#FFEBEE', l: dt.maladie },
     { k: 'absent', t: '❌ Absences', c: 'var(--red)', b: '#FFEBEE', l: dt.absent },
@@ -1370,8 +1392,10 @@ function construireListesDates(dt, sd) {
   let h = '<div class="card"><div class="card-title">📋 Détail des dates ' + ANNEE + '</div>';
   for (const s of secs) {
     const n = s.l ? s.l.length : 0;
+    const nHors = s.hors ? s.hors.length : 0;
     const tl = (s.k === 'weekend' && dt.totalHWeekend) ? ' · ' + dt.totalHWeekend : '';
-    h += '<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:13px;font-weight:700;color:' + s.c + '">' + s.t + '</span><span style="font-size:11px;color:var(--text2);background:var(--gray-l);padding:2px 8px;border-radius:10px">' + n + ' j.' + tl + '</span></div>';
+    const horsTxt = nHors > 0 ? ' · ' + nHors + ' hors période' : '';
+    h += '<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:13px;font-weight:700;color:' + s.c + '">' + s.t + '</span><span style="font-size:11px;color:var(--text2);background:var(--gray-l);padding:2px 8px;border-radius:10px">' + n + ' j.' + tl + horsTxt + '</span></div>';
     if (n === 0) h += '<div style="font-size:12px;color:var(--text2);padding:4px 0">Aucune date</div>';
     else {
       h += '<div style="display:flex;flex-wrap:wrap;gap:6px">';
@@ -1380,6 +1404,10 @@ function construireListesDates(dt, sd) {
         h += '<span style="background:' + s.b + ';color:#263238;font-size:11px;font-weight:600;padding:4px 8px;border-radius:8px">' + d.date + (d.jour ? ' <span style="opacity:.6">(' + d.jour + ')</span>' : '') + ht + '</span>';
       }
       h += '</div>';
+    }
+    if (nHors > 0) {
+      h += '<div style="font-size:11px;color:var(--text2);margin-top:6px;opacity:.7">' + (per ? 'Hors période (' + per.debut + ' → ' + per.fin + ') : ' : 'Hors période : ')
+        + s.hors.map(d => d.date).join(', ') + '</div>';
     }
     h += '</div>';
   }
