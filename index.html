@@ -716,33 +716,51 @@ function renderSoldeData(data, dettes) {
     let solHtml = s.solidarite && s.solidarite.found
       ? '<div style="margin-top:8px;background:rgba(21,101,192,.08);border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:8px"><span style="font-size:15px">🤝</span><div style="font-size:12px;color:var(--text)">Journée de solidarité : <strong style="color:var(--blue)">' + s.solidarite.date + '</strong></div></div>'
       : '<div style="margin-top:8px;background:var(--amber-l);border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:8px"><span style="font-size:15px">⚠️</span><div style="font-size:12px;color:var(--amber);font-weight:600">Journée de solidarité non effectuée</div></div>';
+
+    let recupHtml = '';
+    if (s.recup && s.recup.ok) {
+      const r = s.recup;
+      const soldeAjusteMin = r.soldeMin - detteDA;
+      const soldeAjusteStr = minsToStr2(soldeAjusteMin);
+      const soldeAjusteEnJours = (soldeAjusteMin / 60 / 7).toFixed(1);
+      const sc = soldeAjusteMin < 0 ? 'var(--red)' : 'var(--green)';
+      recupHtml = '<div style="margin-top:8px;background:white;border-radius:8px;padding:8px 10px;border-left:3px solid var(--green)"><div style="font-size:11px;color:var(--text2);margin-bottom:4px">🔄 Compteur récupération — cumul ' + new Date().getFullYear() + '</div><div style="display:flex;gap:12px;font-size:12px;flex-wrap:wrap"><div>Report : <strong>' + r.report + '</strong></div><div>Acquis : <strong style="color:var(--blue)">+' + r.acquis + '</strong></div><div>RTT pris : <strong style="color:var(--amber)">' + r.rttPris + ' j</strong></div>' + (detteDA > 0 ? '<div>Départ anticipé : <strong style="color:var(--amber)">−' + minsToStr2(detteDA) + '</strong></div>' : '') + '<div>Solde : <strong style="color:' + sc + '">' + soldeAjusteStr + ' <span style="opacity:.7">(' + soldeAjusteEnJours + 'j)</span></strong></div></div></div>';
+    }
+
     let congesHtml = '';
     if (s.conges && s.conges.ok) {
       const c = s.conges;
       const rc = c.restant < 0 ? 'var(--red)' : 'var(--green)';
-      const bgRestant = c.restant < 0 ? 'var(--red-l)' : 'var(--green-l)';
-      
-      congesHtml = '<div style="margin-top:8px;background:white;border-radius:8px;padding:10px 12px;border-left:4px solid var(--green);box-shadow:0 2px 6px rgba(0,0,0,.05)">'
-        + '<div style="font-size:11px;color:var(--text2);margin-bottom:6px;font-weight:600">🏖 Congés payés — ' + c.periodeDebut + ' → ' + c.periodeFin + '</div>'
-        + '<div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">'
-        
-        // Le chiffre Restant en GRAND
-        + '<div style="flex:1;text-align:center;background:' + bgRestant + ';border-radius:8px;padding:10px;border:2px solid ' + rc + '">'
-        + '<div style="font-size:10px;color:' + rc + ';font-weight:700;text-transform:uppercase;letter-spacing:.5px">Restant</div>'
-        + '<div style="font-size:26px;font-weight:800;color:' + rc + ';line-height:1.1">' + c.restant + ' <span style="font-size:14px;opacity:.8">j</span></div>'
-        + '</div>'
-
-        // Les autres infos en petit à côté
-        + '<div style="flex:1.5;display:flex;flex-direction:column;gap:4px;font-size:12px">'
-        + '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Acquis :</span> <strong>' + c.acquis + 'j</strong></div>'
-        + (Number(c.soldeAncien) > 0 ? '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Solde N-1 :</span> <strong>' + c.soldeAncien + 'j</strong></div>' : '')
-        + (c.totalDisponible !== undefined && c.totalDisponible !== null ? '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Total :</span> <strong>' + c.totalDisponible + 'j</strong></div>' : '')
-        + '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Pris :</span> <strong>' + c.pris + 'j</strong></div>'
-        + '</div>'
-        
-        + '</div>'
-        + '</div>';
+      const reportN1 = (Number(c.soldeAncien) > 0) ? '<div>Solde N-1 : <strong>' + c.soldeAncien + 'j</strong></div>' : '';
+      const totalDispo = (c.totalDisponible !== undefined && c.totalDisponible !== null) ? '<div>Total : <strong>' + c.totalDisponible + 'j</strong></div>' : '';
+      congesHtml = '<div style="margin-top:8px;background:white;border-radius:8px;padding:8px 10px"><div style="font-size:11px;color:var(--text2);margin-bottom:4px">🏖 Congés payés — ' + c.periodeDebut + ' → ' + c.periodeFin + '</div><div style="display:flex;gap:10px;font-size:12px;flex-wrap:wrap"><div>Acquis : <strong>' + c.acquis + 'j</strong></div>' + reportN1 + totalDispo + '<div>Pris : <strong>' + c.pris + 'j</strong></div><div>Restant : <strong style="color:' + rc + '">' + c.restant + 'j</strong></div></div></div>';
     }
+
+    html += '<div class="solde-card ' + (soldePos ? 'positif' : 'negatif') + '"><div style="display:flex;align-items:center;justify-content:space-between"><span class="solde-nom">' + s.nom + '</span><span class="solde-badge ' + (soldePos ? 'positif' : 'negatif') + '">' + s.statut + '</span></div>'
+      + '<div class="solde-grid">'
+      + '<div class="solde-item"><div class="solde-item-label">Net ' + ANNEE + '</div><div class="solde-item-val ' + (parseFloat(s.net2026) >= 0 ? 'positif' : 'negatif') + '">' + s.net2026 + '</div></div>'
+      + '<div class="solde-item"><div class="solde-item-label">Report ' + ANNEE_PREC + '</div><div class="solde-item-val neutral">' + s.report + '</div></div>'
+      + '<div class="solde-item"><div class="solde-item-label">Solde final</div><div class="solde-item-val ' + (soldePos ? 'positif' : 'negatif') + '">' + soldeAdjStr + (detteDA > 0 ? '<div style="font-size:9px;opacity:.7;margin-top:2px">(dont ' + minsToStr2(detteDA) + ' DA)</div>' : '') + '</div></div>'
+      + '</div>'
+      + '<div style="margin-top:10px;font-size:12px;color:var(--text2);display:flex;justify-content:space-between"><span>📅 Mois en cours : <strong>' + s.mois + '</strong></span><span>' + s.jours + '</span></div>'
+      + solHtml + congesHtml + recupHtml + '</div>';
+  }
+  const d = new Date(data.timestamp);
+  html += '<div style="text-align:center;font-size:11px;color:var(--text2);margin-top:8px">Dernière sync : ' + d.toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit'}) + '</div>';
+  el.innerHTML = html;
+  setStatus('Connecté · ' + d.toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit'}));
+}
+
+function buildAlertes(salaries) {
+  const a = [];
+  for (const s of salaries) {
+    const p = s.solde.replace('-','').split(':');
+    const m = parseInt(p[0])*60 + parseInt(p[1]||0);
+    if (s.solde.startsWith('-') && m > 20*60) a.push({ type: 'danger', msg: s.nom + ' : ' + s.solde + ' d\'heures dues — à régulariser' });
+  }
+  return a;
+}
+
 // ═══════════════════════════════════════════════════════════════
 // SEMAINE
 // ═══════════════════════════════════════════════════════════════
