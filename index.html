@@ -716,38 +716,32 @@ function renderSoldeData(data, dettes) {
     let solHtml = s.solidarite && s.solidarite.found
       ? '<div style="margin-top:8px;background:rgba(21,101,192,.08);border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:8px"><span style="font-size:15px">🤝</span><div style="font-size:12px;color:var(--text)">Journée de solidarité : <strong style="color:var(--blue)">' + s.solidarite.date + '</strong></div></div>'
       : '<div style="margin-top:8px;background:var(--amber-l);border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:8px"><span style="font-size:15px">⚠️</span><div style="font-size:12px;color:var(--amber);font-weight:600">Journée de solidarité non effectuée</div></div>';
-
-       let congesHtml = '';
+    let congesHtml = '';
     if (s.conges && s.conges.ok) {
       const c = s.conges;
       const rc = c.restant < 0 ? 'var(--red)' : 'var(--green)';
       const bgRestant = c.restant < 0 ? 'var(--red-l)' : 'var(--green-l)';
       
-      // --- NOUVEAU BLOC CONGÉS MIS EN AVANT ---
-      congesHtml = `
-        <div style="margin-top:8px;background:white;border-radius:8px;padding:10px 12px;border-left:4px solid var(--green);box-shadow:0 2px 6px rgba(0,0,0,.05)">
-          <div style="font-size:11px;color:var(--text2);margin-bottom:6px;font-weight:600">🏖 Congés payés — ${c.periodeDebut} → ${c.periodeFin}</div>
-          
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
-            <!-- Le chiffre Restant en GRAND -->
-            <div style="flex:1;text-align:center;background:${bgRestant};border-radius:8px;padding:10px;border:2px solid ${rc}">
-              <div style="font-size:10px;color:${rc};font-weight:700;text-transform:uppercase;letter-spacing:.5px">Restant</div>
-              <div style="font-size:26px;font-weight:800;color:${rc};line-height:1.1">${c.restant} <span style="font-size:14px;opacity:.8">j</span></div>
-            </div>
+      congesHtml = '<div style="margin-top:8px;background:white;border-radius:8px;padding:10px 12px;border-left:4px solid var(--green);box-shadow:0 2px 6px rgba(0,0,0,.05)">'
+        + '<div style="font-size:11px;color:var(--text2);margin-bottom:6px;font-weight:600">🏖 Congés payés — ' + c.periodeDebut + ' → ' + c.periodeFin + '</div>'
+        + '<div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">'
+        
+        // Le chiffre Restant en GRAND
+        + '<div style="flex:1;text-align:center;background:' + bgRestant + ';border-radius:8px;padding:10px;border:2px solid ' + rc + '">'
+        + '<div style="font-size:10px;color:' + rc + ';font-weight:700;text-transform:uppercase;letter-spacing:.5px">Restant</div>'
+        + '<div style="font-size:26px;font-weight:800;color:' + rc + ';line-height:1.1">' + c.restant + ' <span style="font-size:14px;opacity:.8">j</span></div>'
+        + '</div>'
 
-            <!-- Les autres infos en petit à côté -->
-            <div style="flex:1.5;display:flex;flex-direction:column;gap:4px;font-size:12px">
-              <div style="display:flex;justify-content:space-between">
-                <span style="color:var(--text2)">Acquis :</span> <strong>${c.acquis}j</strong>
-              </div>
-              ${(Number(c.soldeAncien) > 0) ? `<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Solde N-1 :</span> <strong>${c.soldeAncien}j</strong></div>` : ''}
-              ${(c.totalDisponible !== undefined && c.totalDisponible !== null) ? `<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Total :</span> <strong>${c.totalDisponible}j</strong></div>` : ''}
-              <div style="display:flex;justify-content:space-between">
-                <span style="color:var(--text2)">Pris :</span> <strong>${c.pris}j</strong>
-              </div>
-            </div>
-          </div>
-        </div>`;
+        // Les autres infos en petit à côté
+        + '<div style="flex:1.5;display:flex;flex-direction:column;gap:4px;font-size:12px">'
+        + '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Acquis :</span> <strong>' + c.acquis + 'j</strong></div>'
+        + (Number(c.soldeAncien) > 0 ? '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Solde N-1 :</span> <strong>' + c.soldeAncien + 'j</strong></div>' : '')
+        + (c.totalDisponible !== undefined && c.totalDisponible !== null ? '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Total :</span> <strong>' + c.totalDisponible + 'j</strong></div>' : '')
+        + '<div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">Pris :</span> <strong>' + c.pris + 'j</strong></div>'
+        + '</div>'
+        
+        + '</div>'
+        + '</div>';
     }
 // ═══════════════════════════════════════════════════════════════
 // SEMAINE
